@@ -1,0 +1,43 @@
+name: "Build and Deploy to Cloud Run"
+  workflow_dispatch:
+    branches: ['master']
+
+env:
+  SERVICE: "gitflow-branching-lab"
+
+jobs:
+  deploy:
+    runs-on: "ubuntu-latest"
+
+    permissions:
+      contents: "read"
+      id-token: "write"
+
+    steps:
+      - name: "Checkout"
+        uses: "actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332" # actions/checkout@v4
+
+      - id: "auth"
+        name: "Authenticate to Google Cloud"
+        uses: "google-github-actions/auth@f112390a2df9932162083945e46d439060d66ec2" # google-github-actions/auth@v2
+        with:
+          project_id: ${{ secrets.PROJECT_ID }}
+          workload_identity_provider: "${{ secrets.WORKLOAD_IDENTITY_PROVIDER }}"
+          service_account: "${{ secrets.SERVICE_ACCOUNT_EMAIL }}"
+
+      - name: Set up Docker credentials for Artifact Registry
+        run: |
+          gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin https://us-central1-docker.pkg.dev
+      - name: "Build and Push Container"
+        run: |-
+          DOCKER_TAG="${{ vars.REGION }}-docker.pkg.dev/${{ secrets.PROJECT_ID }}/${{ vars.ARTIFACT_REPO }}/${{ env.SERVICE }}:${{github.sha}}"
+          docker push "${DOCKER_TAG}"
+
+      - name: "Deploy to Cloud Run"
+          service: "${{ env.SERVICE }}"
+          region: "${{ vars.REGION }}"
+          image: "${{ vars.REGION }}-docker.pkg.dev/${{ secrets.PROJECT_ID }}/${{ vars.ARTIFACT_REPO }}/${{ env.SERVICE }}:${{github.sha}}"
+          env_vars: |-
+            your_environment=test_environment
+      # If required, use the Cloud Run URL output in later steps
+          echo ${{ steps.deploy.outputs.url }}
